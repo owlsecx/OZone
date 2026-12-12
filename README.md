@@ -157,7 +157,7 @@ ozone/takeover_signatures.py
 ## 🔍 Transparency
 
 OZone is fully open source: the complete code is in this repository, so you can read
-exactly what it does. **No telemetry, no analytics, no licence check-in.** It uses the Python standard library plus dnspython (requests optional).
+exactly what it does. **No telemetry, no analytics, no licence check-in.** It uses the Python standard library plus dnspython (requests optional). The prebuilt binary also bundles requests (with urllib3, certifi, idna, charset-normalizer and typing_extensions) and cryptography.
 Verify it yourself — read the source.
 
 Release signing, GPL compliance and vulnerability reporting:
