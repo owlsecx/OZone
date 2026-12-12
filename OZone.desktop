@@ -1,0 +1,14 @@
+#!/usr/bin/env xdg-open
+
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=OZone
+GenericName=DNS Enumeration & Zone Inspector
+Comment=DNS enumeration & zone inspector — records, AXFR, subdomain brute-force, wildcard & takeover checks, DNSSEC, reverse DNS, open-resolver audit, SPF/DMARC, ASN
+Exec=OZone
+Icon=/usr/share/icons/Owl.png
+Terminal=true
+Categories=ORecon;
+Keywords=OZone;owlsec;security;dns;zone;subdomain;takeover;dnssec;recon;
+StartupNotify=true

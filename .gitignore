@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+
+# OZone runtime reports (written under ~/OZone)
+/OZone/
+
+# compiled binary
+OZone
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
