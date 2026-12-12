@@ -6,7 +6,7 @@
 # posture grade and TXT/JSON reports. Needs dnspython (requests
 # optional for enhanced takeover HTTP checks).
 
-__version__ = "1.1"
+__version__ = "1.0"
 __author__  = "khaled.s.haddad"
 __website__ = "owlsec.org"
 __license__ = "GPL-3.0"
