@@ -8,7 +8,7 @@ version = "1.0"
 description = "DNS enumeration & zone inspector — records, AXFR zone transfer, threaded subdomain brute-force, wildcard & takeover checks, DNSSEC, reverse DNS, open-resolver audit, SPF/DMARC analysis and ASN lookup with an A–F posture grade"
 readme = "README.md"
 requires-python = ">=3.8"
-license = { text = "GPL-3.0" }
+license = { text = "GPL-3.0-only" }
 authors = [{ name = "khaled.s.haddad" }]
 keywords = ["dns", "zone-transfer", "subdomain", "takeover", "dnssec", "spf", "dmarc", "recon", "owlsec"]
 classifiers = [
