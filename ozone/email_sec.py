@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 from typing import List, Optional, Tuple
+from typing import TYPE_CHECKING as _TYPE_CHECKING
 
 from .models import DMARCResult, DNSRecord, SPFResult
+
+if _TYPE_CHECKING:
+    from .models import ScanResult
 
 # ═══════════════════════════════════════════════════════════════
 # SPF / DMARC ANALYSER
