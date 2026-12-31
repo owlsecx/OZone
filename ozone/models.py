@@ -14,6 +14,7 @@ class DNSRecord:
     value:    str
     ttl:      Optional[int] = None
     priority: Optional[int] = None
+    source:   str           = ""      # name the record belongs to, if a parent of the target
 
 @dataclass
 class SubdomainInfo:
@@ -39,6 +40,7 @@ class DMARCResult:
     raw:    str
     policy: str
     rua:    str
+    source: str       = ""
     issues: List[str] = field(default_factory=list)
 
 @dataclass
@@ -66,3 +68,7 @@ class ScanResult:
     asn_text:            str                    = ""
     asn_address:         str                    = ""
     axfr_count:          int                    = 0
+    axfr:                Dict[str, str]         = field(default_factory=dict)
+    zone:                str                    = ""
+    checked:             List[str]              = field(default_factory=list)
+    undetermined:        List[str]              = field(default_factory=list)

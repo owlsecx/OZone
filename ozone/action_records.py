@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .results_printer import print_open_points, record_text
+from .domain_check import _domain_answers
 import time
 from datetime import datetime
 
@@ -36,6 +38,9 @@ def action_records() -> None:
     t0      = time.time()
     records = _engine.resolve_all(domain)
     dur     = time.time() - t0
+    if not _domain_answers(domain, records):
+        pause()
+        return
 
     if not records:
         _warn("No records found.")
@@ -43,10 +48,7 @@ def action_records() -> None:
         for rtype, recs in records.items():
             for r in recs:
                 rt_c = color(f"  {rtype:<10}", C.CYAN + C.BOLD)
-                if rtype == "MX":
-                    val = color(f"[{r.priority}] {r.value}", C.WHITE)
-                else:
-                    val = color(r.value, C.WHITE)
+                val = color(record_text(r), C.WHITE)
                 ttl = color(f"  TTL={r.ttl}", C.DIM) if r.ttl else ""
                 print(f"{rt_c} {val}{ttl}")
 
@@ -77,6 +79,9 @@ def action_records() -> None:
         reverse_dns={}, takeover_candidates=[],
         spf=spf, dmarc=dmarc, errors=[],
         scan_duration_s=round(dur, 2),
+        checked=["records"],
+        undetermined=list(_engine.undetermined),
     )
+    print_open_points(state._last_res)
     if _ask_save(): _save_report(state._last_res, state._output_dir)
     pause()

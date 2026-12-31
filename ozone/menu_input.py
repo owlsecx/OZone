@@ -14,7 +14,7 @@ from .session_state import _engine
 def _ask_domain() -> str:
     try:
         raw = input(color("  [»] Target domain: ", C.CYAN)).strip()
-    except (EOFError, KeyboardInterrupt):
+    except EOFError:
         return ""
     domain = clean_domain(raw)
     if raw and not domain:
@@ -27,12 +27,16 @@ def _ask_dns_servers() -> None:
             f"  [»] DNS servers (comma-sep, Enter = {', '.join(OZoneEngine.DNS_SERVERS)}): ",
             C.CYAN,
         )).strip()
-    except (EOFError, KeyboardInterrupt):
+    except EOFError:
         raw = ""
     if raw:
         servers = [s.strip() for s in raw.split(",") if s.strip()]
-        _engine.set_dns_servers(servers)
-        _info(f"Using DNS: {', '.join(servers)}")
+        try:
+            _engine.set_dns_servers(servers)
+            _info(f"Using DNS: {', '.join(servers)}")
+        except ValueError as exc:
+            _err(f"{exc} — using the default servers")
+            _engine.set_dns_servers(list(OZoneEngine.DNS_SERVERS))
     else:
         _engine.set_dns_servers(list(OZoneEngine.DNS_SERVERS))
 
@@ -42,7 +46,7 @@ def _ask_threads(default: int = 30) -> int:
             f"  [»] Threads (default {default}): ", C.CYAN)).strip()
         t = int(raw or str(default))
         return max(1, min(t, 200))
-    except (ValueError, EOFError, KeyboardInterrupt):
+    except (ValueError, EOFError):
         return default
 
 def _ask_save() -> bool:
@@ -50,5 +54,5 @@ def _ask_save() -> bool:
         ans = input(color("\n  [»] Save report? (y/n): ",
                           C.YELLOW)).strip().lower()
         return ans in ("y", "yes")
-    except (EOFError, KeyboardInterrupt):
+    except EOFError:
         return False

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .action_compare import action_compare
 import sys
 import time
 
@@ -50,9 +51,10 @@ def main_menu() -> None:
             ("4", "Subdomains",     "brute-force + IPv6 + takeover"),
             ("5", "Reverse DNS",    "PTR lookups for IPs or CIDR"),
             ("6", "Full Scan",      "all modules in one run"),
-            ("7", "Export Last",    "save last scan to TXT + JSON"),
+            ("7", "Export Last",    "save last scan to TXT, JSON, HTML"),
             ("8", "Output Dir",     "choose report storage directory"),
             ("9", "Posture Card",   "grade SPF, DMARC, DNSSEC, CAA, NS, AXFR"),
+            ("C", "Compare",        "changes between two JSON reports"),
         ]
         for key, name, desc in items:
             print(f"  {color(f'[{key}]', C.GREEN)}  "
@@ -80,11 +82,17 @@ def main_menu() -> None:
             "7": action_export_last,
             "8": action_output_dir,
             "9": action_card,
+            "C": action_compare,
             "H": show_help,
         }
 
         if choice in dispatch:
-            dispatch[choice]()
+            try:
+                dispatch[choice]()
+            except KeyboardInterrupt:
+                print()
+                _warn("Cancelled")
+                time.sleep(0.8)
         elif choice in ("X", "Q", "0", "EXIT", "QUIT"):
             clear()
             print(color("\n  [✔] OZone closed cleanly  ·  owlsec.org  🦉\n",

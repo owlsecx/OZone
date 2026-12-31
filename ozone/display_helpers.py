@@ -20,10 +20,8 @@ def _section(title: str) -> None:
     width = 66 - len(title) - 6
     print(color(f"  ┌─ {title} " + "─" * max(width, 2), C.YELLOW + C.BOLD))
 
-def _flag(val: bool,
-          true_col:  str = C.GREEN,
-          false_col: str = C.RED) -> str:
-    return color("YES" if val else "NO", true_col if val else false_col)
+def _flag(text: str, true_col: str, false_col: str) -> str:
+    return color(text, {"YES": true_col, "NO": false_col}.get(text, C.DIM))
 
 def _progress_bar(done: int, total: int,
                   lock: threading.Lock,

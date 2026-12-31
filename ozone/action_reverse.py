@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import ipaddress
 import time
 from datetime import datetime
@@ -34,7 +35,7 @@ def action_reverse() -> None:
         raw = input(color(
             "  [»] IPs or CIDR (e.g. 1.2.3.4, 10.0.0.0/24): ",
             C.CYAN)).strip()
-    except (EOFError, KeyboardInterrupt):
+    except EOFError:
         raw = ""
     if not raw: pause(); return
 
@@ -47,7 +48,7 @@ def action_reverse() -> None:
         try:
             if "/" in part:
                 net  = ipaddress.ip_network(part, strict=False)
-                hosts = list(net.hosts())
+                hosts = list(itertools.islice(net.hosts(), 2049))
                 if len(hosts) > 2048:
                     _warn(f"{part}: truncating to first 2048 hosts")
                     hosts = hosts[:2048]
@@ -81,7 +82,7 @@ def action_reverse() -> None:
                   f"{color(', '.join(results[ip]), C.WHITE)}")
         else:
             print(f"  {color(ip + ':', C.DIM):<30} "
-                  f"{color('(no PTR)', C.DIM)}")
+                  f"{color('(no answer)' if ip in _engine.reverse_lost else '(no PTR)', C.DIM)}")
 
     print()
     _info(f"Resolved: {resolved}/{len(ips)}  │  {dur:.1f}s")
@@ -94,6 +95,8 @@ def action_reverse() -> None:
         records={}, subdomains=[], zone_transfer=None,
         reverse_dns=results, takeover_candidates=[],
         errors=errors, scan_duration_s=round(dur, 2),
+        checked=["reverse"],
+        undetermined=list(_engine.undetermined),
     )
     if _ask_save(): _save_report(state._last_res, state._output_dir)
     pause()

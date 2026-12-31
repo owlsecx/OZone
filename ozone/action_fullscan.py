@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .domain_check import _domain_answers
 import os
 import threading
 import time
@@ -24,6 +25,17 @@ from . import session_state as state
 # ═══════════════════════════════════════════════════════════════
 
 
+def _checked_by_full_scan(ns_recs: list, wordlist: str, ips: list) -> List[str]:
+    out = ["records", "wildcard", "DNSSEC"]
+    if ns_recs:
+        out += ["name servers", "AXFR"]
+    if wordlist and os.path.isfile(wordlist):
+        out.append("subdomains")
+    if ips:
+        out.append("reverse")
+    return out
+
+
 def action_full_scan() -> None:
     banner()
     _section("FULL DNS SCAN — ALL MODULES")
@@ -40,7 +52,7 @@ def action_full_scan() -> None:
         wordlist = input(color(
             "  [»] Wordlist for subdomains (Enter to skip): ",
             C.CYAN)).strip()
-    except (EOFError, KeyboardInterrupt):
+    except EOFError:
         wordlist = ""
 
     threads = _ask_threads()
@@ -55,6 +67,9 @@ def action_full_scan() -> None:
     # 1 — Records
     _info("Resolving DNS records …")
     records = _engine.resolve_all(domain)
+    if not _domain_answers(domain, records):
+        pause()
+        return
     _ok(f"{sum(len(v) for v in records.values())} records found")
 
     # 2 — SPF / DMARC
@@ -71,14 +86,18 @@ def action_full_scan() -> None:
     # 3 — Wildcard
     _info("Checking wildcard …")
     wc, wc_ips = _engine.detect_wildcard(domain)
-    (_warn if wc else _ok)(
-        f"Wildcard: {'DETECTED  ' + ', '.join(wc_ips) if wc else 'none'}")
+    if "wildcard" in _engine.undetermined:
+        _warn("Wildcard: not determined, no DNS answer")
+    else:
+        (_warn if wc else _ok)(
+            f"Wildcard: {'DETECTED  ' + ', '.join(wc_ips) if wc else 'none'}")
 
     # 4 — DNSSEC
     _info("Checking DNSSEC …")
     dnssec = _engine.check_dnssec(domain)
     (_ok if dnssec else _warn)(
-        f"DNSSEC: {'enabled' if dnssec else 'NOT enabled'}")
+        "DNSSEC: " + ("enabled" if dnssec else "not determined"
+                     if "DNSSEC" in _engine.undetermined else "NOT enabled"))
 
     # 5 — Authoritative NS recursion / open resolver
     _info("Auditing the domain's authoritative name servers …")
@@ -86,7 +105,9 @@ def action_full_scan() -> None:
     recursion = bool(recursive)
     open_res = bool(open_ips)
     if not ns_ips:
-        _warn("No authoritative NS addresses found")
+        _warn("The name servers gave no address"
+              if "name servers" in _engine.undetermined else
+              f"No name servers of its own: part of the zone {_engine.zone_of(domain) or 'above it'}")
     else:
         _info("Authoritative NS: " + ", ".join(ns_ips))
         for ns in ns_ips:
@@ -94,19 +115,27 @@ def action_full_scan() -> None:
                 _alert(f"{color(ns, C.WHITE)} is an OPEN RESOLVER")
             elif ns in recursive:
                 _warn(f"{ns} allows recursion")
-    if not recursion and not open_res:
+            elif ns in _engine.silent_ns:
+                _warn(f"{ns} did not answer")
+    if ns_ips and not recursion and not open_res and "name servers" not in _engine.undetermined:
         _ok("Authoritative name servers are not open resolvers")
 
     # 6 — Zone Transfer
-    _info("Attempting zone transfer …")
     ns_recs = records.get("NS", [])
-    zt = _engine.zone_transfer(domain, ns_recs) if ns_recs else None
-    if zt: _alert(f"Zone transfer SUCCESSFUL — {len(zt)} records")
-    else:  _ok("Zone transfer denied")
+    zt = None
+    if ns_recs:
+        _info("Attempting zone transfer …")
+        zt = _engine.zone_transfer(domain, ns_recs)
+        if zt:
+            _alert(f"Zone transfer SUCCESSFUL — {len(zt)} names")
+        elif "AXFR" in _engine.undetermined:
+            _warn("Zone transfer: no answer from the name servers")
+        else:
+            _ok("Zone transfer denied")
 
     # 7 — Subdomain brute-force
     found, takeover = [], []
-    if wordlist and os.path.exists(wordlist):
+    if wordlist and os.path.isfile(wordlist):
         bar_lock = threading.Lock()
         _info("Brute-forcing subdomains …")
         found, takeover = _engine.brute_subdomains(
@@ -128,6 +157,7 @@ def action_full_scan() -> None:
         rev = _engine.reverse_batch(all_ips)
         _ok(f"{len(rev)} PTR records resolved")
 
+    asn_text, asn_address = _engine.lookup_asn_for_records(records)
     dur = time.time() - t0
     state._last_res = ScanResult(
         target=domain, timestamp=datetime.now().isoformat(),
@@ -138,6 +168,10 @@ def action_full_scan() -> None:
         reverse_dns=rev, takeover_candidates=takeover,
         spf=spf, dmarc=dmarc, errors=errors,
         scan_duration_s=round(dur, 2),
+        checked=_checked_by_full_scan(ns_recs, wordlist, all_ips),
+        undetermined=list(_engine.undetermined),
+        axfr=dict(_engine.axfr), zone=domain if ns_recs else _engine.zone_of(domain),
+        asn_text=asn_text, asn_address=asn_address,
     )
     stamp_grade(state._last_res)
 

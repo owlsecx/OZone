@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import textwrap
 import sys
 from pathlib import Path
 
@@ -7,7 +8,7 @@ from .banner import banner
 from .colour_design_system import C, color
 from .helpers import pause
 from .identity_constants import VERSION
-from .takeover_signatures import TAKEOVER_SIGS
+from .takeover_signatures import TAKEOVER_BODY_HINTS
 
 # ═══════════════════════════════════════════════════════════════
 # HELP SCREEN
@@ -93,8 +94,8 @@ def show_help() -> None:
 
     ln_sep()
     ln_sec("TAKEOVER SERVICES CHECKED")
-    svcs = ", ".join(sorted(TAKEOVER_SIGS.keys()))
-    for chunk in [svcs[i:i+60] for i in range(0, len(svcs), 60)]:
+    svcs = ", ".join(sorted(TAKEOVER_BODY_HINTS))
+    for chunk in textwrap.wrap(svcs, 60):
         ln_note(chunk)
     ln_mid()
 
@@ -118,7 +119,8 @@ def show_help() -> None:
     ln_sec("OUTPUT FORMATS")
     ln_row("TXT",  "Human-readable report")
     ln_row("JSON", "Structured machine-readable report")
-    ln_note("Filename: ozone_<domain>_<timestamp>.txt / .json")
+    ln_row("HTML", "Page for the browser, with filter")
+    ln_note("Filename: ozone_<domain>_<timestamp>.txt / .json / .html")
     ln_mid()
 
     ln_sep()
@@ -128,6 +130,8 @@ def show_help() -> None:
         f"Run tool:          {_bin}",
         "Posture card:      OZone --card example.com",
         "Records only:      OZone --records example.com",
+        "Since last time:   OZone --card example.com --baseline old.json",
+        "Two reports:       OZone --compare old.json new.json",
         "Quick records:     menu → 1 → example.com",
         "Full recon:        menu → 6 → target.com → wordlist.txt",
         "Reverse range:     menu → 5 → 192.168.1.0/24",

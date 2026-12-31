@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+from typing import List, Optional, Sequence, Tuple
 from typing import TYPE_CHECKING as _TYPE_CHECKING
 
 from .models import DMARCResult, DNSRecord, SPFResult
@@ -13,27 +13,36 @@ if _TYPE_CHECKING:
 # ═══════════════════════════════════════════════════════════════
 
 
+def spf_all(raw: str) -> str:
+    """The closing 'all' with its qualifier; a bare 'all' means '+all'."""
+    for token in raw.lower().split():
+        if token.lstrip("+-~?") == "all":
+            return token if token[0] in "+-~?" else "+all"
+    return ""
+
+
 class EmailSecAnalyser:
 
     @staticmethod
     def parse_spf(txt_records: List[DNSRecord]) -> Optional[SPFResult]:
-        raw = next(
-            (r.value for r in txt_records
-             if r.value.lower().startswith("v=spf1")),
-            None,
-        )
-        if not raw:
+        found = [r.value for r in txt_records
+                 if r.value.lower().split(" ")[0] == "v=spf1"]
+        if not found:
             return None
+        raw = found[0]
         issues: List[str] = []
         mechs   = raw.split()
-        if "+all" in mechs:
+        closing = spf_all(raw)
+        if len(found) > 1:
+            issues.append(f"{len(found)} SPF records — receivers treat this as an error")
+        if closing == "+all":
             issues.append("'+all' authorizes every sender")
-        if "?all" in mechs:
+        if closing == "?all":
             issues.append("'?all' neutral — provides no protection")
         includes = [m for m in mechs if m.lower().startswith("include:")]
         if len(includes) > 10:
             issues.append("More than 10 'include' lookups — may exceed DNS limit")
-        if not any(m in raw for m in ("~all", "-all", "?all", "+all")):
+        if not closing and not any(m.lower().startswith("redirect=") for m in mechs):
             issues.append("No 'all' mechanism — SPF incomplete")
         return SPFResult(
             raw=raw,
@@ -44,27 +53,32 @@ class EmailSecAnalyser:
 
     @staticmethod
     def parse_dmarc(txt_records: List[DNSRecord]) -> Optional[DMARCResult]:
-        raw = next(
-            (r.value for r in txt_records
-             if r.value.lower().startswith("v=dmarc1")),
-            None,
-        )
-        if not raw:
+        found = [r for r in txt_records
+                 if r.value.lower().startswith("v=dmarc1")]
+        if not found:
             return None
+        raw, source = found[0].value, found[0].source
         issues: List[str] = []
-        policy = "none"
-        rua    = ""
+        if len(found) > 1:
+            issues.append(f"{len(found)} DMARC records — receivers ignore all of them")
+        tags = {}
         for part in raw.split(";"):
-            part = part.strip()
-            if part.lower().startswith("p="):
-                policy = part[2:].strip().lower()
-            elif part.lower().startswith("rua="):
-                rua = part[4:].strip()
+            key, _, value = part.partition("=")
+            tags.setdefault(key.strip().lower(), value.strip())
+        policy = tags.get("p", "none").lower()
+        if source:              # a parent's record: 'sp' is meant for the names below it
+            policy = tags.get("sp", policy).lower()
+        rua = tags.get("rua", "")
         if policy == "none":
             issues.append("p=none — no enforcement, only monitoring")
         if not rua:
             issues.append("No 'rua' tag — aggregate reports disabled")
-        return DMARCResult(raw=raw, policy=policy, rua=rua, issues=issues)
+        return DMARCResult(raw=raw, policy=policy, rua=rua, source=source, issues=issues)
+
+
+GRADED = {"TXT": "SPF", "DMARC": "DMARC", "DNSSEC": "DNSSEC", "CAA": "CAA",
+          "wildcard": "wildcard", "AXFR": "zone transfer", "NS": "NS records",
+          "name servers": "open resolver"}
 
 
 def grade_posture(
@@ -75,27 +89,32 @@ def grade_posture(
     ns_open: bool,
     caa: bool,
     wildcard: bool,
+    unknown: Sequence[str] = (),
 ) -> Tuple[int, str, List[str]]:
     score = 100
     notes: List[str] = []
-    if spf is None:
+    if spf is None and "TXT" in unknown:
+        pass
+    elif spf is None:
         score -= 15
         notes.append("No SPF (-15)")
     else:
-        tokens = spf.raw.split()
-        if "+all" in tokens:
+        closing = spf_all(spf.raw)
+        if closing == "+all":
             score -= 25
             notes.append("SPF +all (-25)")
-        elif "?all" in tokens:
+        elif closing == "?all":
             score -= 10
             notes.append("SPF ?all (-10)")
-    if dmarc is None:
+    if dmarc is None and "DMARC" in unknown:
+        pass
+    elif dmarc is None:
         score -= 15
         notes.append("No DMARC (-15)")
     elif (dmarc.policy or "").lower() == "none":
         score -= 8
         notes.append("DMARC p=none (-8)")
-    if not dnssec:
+    if not dnssec and "DNSSEC" not in unknown:
         score -= 10
         notes.append("No DNSSEC (-10)")
     if axfr_open:
@@ -104,12 +123,15 @@ def grade_posture(
     if ns_open:
         score -= 25
         notes.append("Authoritative NS is recursive or an open resolver (-25)")
-    if not caa:
+    if not caa and "CAA" not in unknown:
         score -= 5
         notes.append("No CAA (-5)")
     if wildcard:
         score -= 5
         notes.append("Wildcard DNS (-5)")
+    lost = [name for key, name in GRADED.items() if key in unknown]
+    if lost:
+        notes.append("Not determined, no points taken: " + ", ".join(lost))
     score = max(0, min(100, score))
     if score >= 90:
         letter = "A"
@@ -136,6 +158,7 @@ def stamp_grade(res: "ScanResult") -> None:
         bool(res.open_resolver or res.recursion),
         bool(res.records.get("CAA")),
         res.wildcard,
+        res.undetermined,
     )
     res.posture_score = score
     res.posture_grade = letter

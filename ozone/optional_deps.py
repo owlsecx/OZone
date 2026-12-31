@@ -14,6 +14,7 @@ try:
     import dns.query
     import dns.reversename
     import dns.flags
+    import dns.rcode
     import dns.rdatatype
     import dns.message
     import dns.exception

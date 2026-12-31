@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from typing import List, Tuple
 from .colour_design_system import C, color
 from .display_helpers import _alert, _err, _flag, _info, _ok, _section, _warn
 from .helpers import SEP2
-from .models import ScanResult
+from .models import DNSRecord, ScanResult
 
 # ═══════════════════════════════════════════════════════════════
 # RESULTS PRINTER
@@ -27,6 +28,80 @@ def _posture_label(res: ScanResult) -> str:
             + color(f"  {res.posture_score}/100", C.WHITE))
 
 
+def shown(res: ScanResult, key: str, value: bool) -> str:
+    """YES or NO only for what was really checked."""
+    if key not in res.checked:
+        return "not checked"
+    if key in res.undetermined and not value:
+        return "not determined"
+    return "YES" if value else "NO"
+
+
+def record_text(rec: DNSRecord) -> str:
+    value = f"[{rec.priority}] {rec.value}" if rec.type == "MX" else rec.value
+    return value + (f"  (from {rec.source})" if rec.source else "")
+
+
+def not_a_zone(res: ScanResult) -> bool:
+    return not res.records.get("NS") and "NS" not in res.undetermined
+
+
+def posture_rows(res: ScanResult) -> List[Tuple[str, str]]:
+    """(level, text) of the posture card."""
+    lost, rows = res.undetermined, []
+
+    def missing(name: str, key: str, text: str) -> None:
+        rows.append(("warn", f"{name}: " + (
+            "not determined, no DNS answer" if key in lost else text)))
+
+    if res.spf:
+        rows.append(("info", "SPF: " + res.spf.raw))
+    else:
+        missing("SPF", "TXT", "not published")
+    if res.dmarc:
+        rows.append(("info", f"DMARC: p={res.dmarc.policy}"
+                     + (f"  (from {res.dmarc.source})" if res.dmarc.source else "")))
+    else:
+        missing("DMARC", "DMARC", "not published")
+    if res.dnssec:
+        rows.append(("ok", "DNSSEC: signed"))
+    else:
+        missing("DNSSEC", "DNSSEC", "not signed")
+    caa = res.records.get("CAA")
+    if caa:
+        rows.append(("ok", "CAA: present"
+                     + (f"  (from {caa[0].source})" if caa[0].source else "")))
+    else:
+        missing("CAA", "CAA", "not published")
+    if res.wildcard:
+        rows.append(("warn", "Wildcard: yes"))
+    elif "wildcard" in lost:
+        missing("Wildcard", "wildcard", "")
+    else:
+        rows.append(("ok", "Wildcard: no"))
+    if not_a_zone(res):
+        rows.append(("info", "AXFR, name servers: not checked, the name is part of the zone "
+                     + (res.zone or "above it")))
+    else:
+        if res.axfr_count:
+            rows.append(("alert", f"AXFR: open ({res.axfr_count} names, list omitted)"))
+        elif "AXFR" in lost or "NS" in lost:
+            rows.append(("warn", "AXFR: not determined, no answer from the name servers"))
+        else:
+            rows.append(("ok", "AXFR: closed"))
+        if res.open_resolver:
+            rows.append(("alert", "Authoritative NS: open resolver"))
+        elif res.recursion:
+            rows.append(("warn", "Authoritative NS: recursion enabled"))
+        elif "name servers" in lost or "NS" in lost:
+            rows.append(("warn", "Authoritative NS: not determined, no answer"))
+        else:
+            rows.append(("ok", "Authoritative NS: not an open resolver"))
+    rows.append(("info", f"ASN {res.asn_address or 'address'}: {res.asn_text}"
+                 if res.asn_text else "ASN: unavailable"))
+    return rows
+
+
 def print_posture(res: ScanResult) -> None:
     letter = res.posture_grade or "?"
     score = 0 if res.posture_score is None else res.posture_score
@@ -34,38 +109,22 @@ def print_posture(res: ScanResult) -> None:
     print(f"  {color(res.target, C.BOLD + C.WHITE)}  "
           f"{color(letter, _grade_color(letter) + C.BOLD)}  "
           f"{color(str(score) + '/100', C.WHITE)}")
-    if res.spf:
-        _info("SPF: " + res.spf.raw[:70])
-    else:
-        _warn("SPF: not published")
-    if res.dmarc:
-        _info(f"DMARC: p={res.dmarc.policy}")
-    else:
-        _warn("DMARC: not published")
-    (_ok if res.dnssec else _warn)(
-        "DNSSEC: signed" if res.dnssec else "DNSSEC: not signed")
-    caa = bool(res.records.get("CAA"))
-    (_ok if caa else _warn)(
-        "CAA: present" if caa else "CAA: not published")
-    (_warn if res.wildcard else _ok)(
-        "Wildcard: yes" if res.wildcard else "Wildcard: no")
-    if res.axfr_count:
-        _alert(f"AXFR: open ({res.axfr_count} names, list omitted)")
-    else:
-        _ok("AXFR: closed")
-    if res.open_resolver:
-        _alert("Authoritative NS: open resolver")
-    elif res.recursion:
-        _warn("Authoritative NS: recursion enabled")
-    else:
-        _ok("Authoritative NS: not an open resolver")
-    if res.asn_text:
-        label = res.asn_address or "address"
-        _info(f"ASN {label}: {res.asn_text}")
-    else:
-        _info("ASN: unavailable")
+    show = {"ok": _ok, "warn": _warn, "alert": _alert, "info": _info}
+    for level, text in posture_rows(res):
+        show[level](text)
     for note in res.posture_notes:
         _warn(note)
+
+
+def print_axfr(res: ScanResult) -> None:
+    for host, answer in res.axfr.items():
+        (_alert if answer == "open" else _warn if answer == "no answer" else _ok)(
+            f"{host}: {'zone transfer ' + answer if answer != 'no answer' else answer}")
+
+
+def print_open_points(res: ScanResult) -> None:
+    if res.undetermined:
+        _warn("No answer for: " + ", ".join(res.undetermined))
 
 
 def _print_results(res: ScanResult) -> None:
@@ -81,10 +140,10 @@ def _print_results(res: ScanResult) -> None:
         ("Timestamp",     color(res.timestamp[:19],                  C.DIM)),
         ("Duration",      color(f"{res.scan_duration_s:.1f}s",       C.DIM)),
         ("DNS Servers",   color(", ".join(res.dns_servers),          C.CYAN)),
-        ("Wildcard DNS",  _flag(res.wildcard, C.RED, C.GREEN)),
-        ("DNSSEC",        _flag(res.dnssec)),
-        ("Open Resolver", _flag(res.open_resolver, C.RED, C.GREEN)),
-        ("Recursion",     _flag(res.recursion, C.YELLOW, C.GREEN)),
+        ("Wildcard DNS", _flag(shown(res, "wildcard", res.wildcard), C.RED, C.GREEN)),
+        ("DNSSEC", _flag(shown(res, "DNSSEC", res.dnssec), C.GREEN, C.RED)),
+        ("Open Resolver", _flag(shown(res, "name servers", res.open_resolver), C.RED, C.GREEN)),
+        ("Recursion", _flag(shown(res, "name servers", res.recursion), C.YELLOW, C.GREEN)),
     ]
     if res.posture_grade:
         rows.append(("Posture", _posture_label(res)))
@@ -103,12 +162,8 @@ def _print_results(res: ScanResult) -> None:
                 continue
             for r in recs:
                 rt_c = color(f"  {rtype:<10}", C.CYAN + C.BOLD)
-                if rtype == "MX":
-                    ttl = f"  {color(f'TTL={r.ttl}', C.DIM)}" if r.ttl else ""
-                    val = color(f"[{r.priority}] {r.value}", C.WHITE) + ttl
-                else:
-                    ttl = f"  {color(f'TTL={r.ttl}', C.DIM)}" if r.ttl else ""
-                    val = color(r.value, C.WHITE) + ttl
+                ttl = f"  {color(f'TTL={r.ttl}', C.DIM)}" if r.ttl else ""
+                val = color(record_text(r), C.WHITE) + ttl
                 print(f"{rt_c} {val}")
 
     # SPF
@@ -135,11 +190,11 @@ def _print_results(res: ScanResult) -> None:
 
     # Zone Transfer
     if res.zone_transfer:
-        _section(f"ZONE TRANSFER  ({len(res.zone_transfer)} records LEAKED)")
+        _section(f"ZONE TRANSFER  ({len(res.zone_transfer)} names LEAKED)")
         for rec in res.zone_transfer[:35]:
             print(f"  {color('[ZT]', C.RED + C.BOLD)}  {color(rec, C.WHITE)}")
         if len(res.zone_transfer) > 35:
-            print(color(f"  … and {len(res.zone_transfer) - 35} more records", C.DIM))
+            print(color(f"  … and {len(res.zone_transfer) - 35} more names", C.DIM))
 
     # Takeover candidates
     if res.takeover_candidates:
@@ -171,6 +226,8 @@ def _print_results(res: ScanResult) -> None:
             print(f"  {color(ip + ':', C.CYAN):<28} {color(', '.join(names), C.WHITE)}")
         if len(res.reverse_dns) > 25:
             print(color(f"  … and {len(res.reverse_dns) - 25} more", C.DIM))
+
+    print_open_points(res)
 
     # Errors
     if res.errors:

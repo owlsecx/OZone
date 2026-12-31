@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .results_printer import print_open_points
 import os
 import threading
 import time
@@ -35,9 +36,9 @@ def action_bruteforce() -> None:
 
     try:
         wordlist = input(color("  [»] Wordlist path: ", C.CYAN)).strip()
-    except (EOFError, KeyboardInterrupt):
+    except EOFError:
         wordlist = ""
-    if not wordlist or not os.path.exists(wordlist):
+    if not wordlist or not os.path.isfile(wordlist):
         _err(f"File not found: {wordlist}")
         pause(); return
 
@@ -96,6 +97,9 @@ def action_bruteforce() -> None:
         records={}, subdomains=found, zone_transfer=None,
         reverse_dns={}, takeover_candidates=takeover,
         errors=[], scan_duration_s=round(dur, 2),
+        checked=["wildcard", "subdomains"],
+        undetermined=list(_engine.undetermined),
     )
+    print_open_points(state._last_res)
     if _ask_save(): _save_report(state._last_res, state._output_dir)
     pause()

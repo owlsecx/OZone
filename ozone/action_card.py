@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from .compare import compare_results, load_report, print_changes, save_changes
+from .domain_check import _domain_answers
+from typing import Optional
 import time
 from datetime import datetime
 
@@ -10,8 +13,8 @@ from .helpers import clean_domain, pause
 from .menu_input import _ask_dns_servers, _ask_domain, _ask_save
 from .models import ScanResult
 from .optional_deps import HAVE_DNS
-from .report_savers import _save_report
-from .results_printer import print_posture
+from .report_savers import _save_report, as_dict
+from .results_printer import print_open_points, print_posture, record_text
 from .session_state import _engine
 from . import session_state as state
 
@@ -20,9 +23,12 @@ from . import session_state as state
 # ═══════════════════════════════════════════════════════════════
 
 
-def collect_card(domain: str) -> ScanResult:
+def collect_card(domain: str) -> Optional[ScanResult]:
+    """The scan behind the card; None, with the reason on screen, without a basis."""
     t0 = time.time()
     records = _engine.resolve_all(domain)
+    if not _domain_answers(domain, records):
+        return None
     spf, dmarc = _engine.analyse_email_security(records)
     wildcard, wildcard_ips = _engine.detect_wildcard(domain)
     dnssec = _engine.check_dnssec(domain)
@@ -52,43 +58,71 @@ def collect_card(domain: str) -> ScanResult:
         asn_text=asn_text,
         asn_address=asn_address,
         axfr_count=axfr_count,
+        axfr=dict(_engine.axfr),
+        zone=domain if ns_recs else _engine.zone_of(domain),
+        checked=["records", "wildcard", "DNSSEC"] + (["name servers", "AXFR"] if ns_recs else []),
+        undetermined=list(_engine.undetermined),
     )
     stamp_grade(res)
     return res
 
 
-def run_card(raw: str, save: bool) -> int:
+def _finish(res: ScanResult, save: bool, baseline: str) -> int:
+    """Save and compare; the exit code of the command line."""
+    if save and not _save_report(res, state._output_dir):
+        return 1
+    if not baseline:
+        return 0
+    try:
+        rows = compare_results(load_report(baseline), as_dict(res))
+    except ValueError as exc:
+        _err(str(exc))
+        return 1
+    print_changes(rows)
+    if state._save_changes and not save_changes(res.target, rows, state._output_dir):
+        return 1
+    return 3 if rows else 0
+
+
+def _checked_name(raw: str) -> str:
     if not HAVE_DNS:
         _err("dnspython not installed")
-        return 2
+        return ""
     domain = clean_domain(raw)
     if not domain:
         _err("Enter a domain name such as example.com")
-        return 2
-    state._last_res = collect_card(domain)
-    print_posture(state._last_res)
-    if save:
-        _save_report(state._last_res, state._output_dir)
-    return 0
+    return domain
 
 
-def run_records(raw: str, save: bool) -> int:
-    if not HAVE_DNS:
-        _err("dnspython not installed")
-        return 2
-    domain = clean_domain(raw)
+def run_card(raw: str, save: bool, baseline: str = "") -> int:
+    domain = _checked_name(raw)
     if not domain:
-        _err("Enter a domain name such as example.com")
         return 2
+    _engine.begin()
+    res = collect_card(domain)
+    if res is None:
+        return 1
+    state._last_res = res
+    print_posture(res)
+    return _finish(res, save, baseline)
+
+
+def run_records(raw: str, save: bool, baseline: str = "") -> int:
+    domain = _checked_name(raw)
+    if not domain:
+        return 2
+    _engine.begin()
     t0 = time.time()
     records = _engine.resolve_all(domain)
+    if not _domain_answers(domain, records):
+        return 1
     spf, dmarc = _engine.analyse_email_security(records)
     if not records:
         _warn("No records found.")
     else:
         for rtype, recs in records.items():
             for rec in recs:
-                print(f"  {rtype:<10} {rec.value}")
+                print(f"  {rtype:<10} {record_text(rec)}")
     if spf:
         _info("SPF: " + spf.raw[:70])
     if dmarc:
@@ -111,10 +145,11 @@ def run_records(raw: str, save: bool) -> int:
         dmarc=dmarc,
         errors=[],
         scan_duration_s=round(time.time() - t0, 2),
+        checked=["records"],
+        undetermined=list(_engine.undetermined),
     )
-    if save:
-        _save_report(state._last_res, state._output_dir)
-    return 0
+    print_open_points(state._last_res)
+    return _finish(state._last_res, save, baseline)
 
 
 def action_card() -> None:
@@ -131,7 +166,11 @@ def action_card() -> None:
         return
     _ask_dns_servers()
     print()
-    state._last_res = collect_card(domain)
+    res = collect_card(domain)
+    if res is None:
+        pause()
+        return
+    state._last_res = res
     print_posture(state._last_res)
     if _ask_save():
         _save_report(state._last_res, state._output_dir)

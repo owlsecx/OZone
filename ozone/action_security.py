@@ -37,20 +37,25 @@ def action_security() -> None:
     wc, wc_ips = _engine.detect_wildcard(domain)
     if wc:
         _warn(f"Wildcard DETECTED  IPs: {color(', '.join(wc_ips), C.ORANGE)}")
+    elif "wildcard" in _engine.undetermined:
+        _warn("Wildcard: not determined, no DNS answer")
     else:
         _ok("No wildcard DNS detected")
 
     _info("Checking DNSSEC …")
     dnssec = _engine.check_dnssec(domain)
     (_ok if dnssec else _warn)(
-        f"DNSSEC {'is ENABLED' if dnssec else 'is NOT enabled'}")
+        "DNSSEC: " + ("enabled" if dnssec else "not determined"
+                     if "DNSSEC" in _engine.undetermined else "NOT enabled"))
 
     _info("Auditing the domain's authoritative name servers …")
     recursive, open_ips, ns_ips = _engine.audit_nameservers(domain)
     recursion = bool(recursive)
     open_res = bool(open_ips)
     if not ns_ips:
-        _warn("No authoritative NS addresses found")
+        _warn("The name servers gave no address"
+              if "name servers" in _engine.undetermined else
+              f"No name servers of its own: part of the zone {_engine.zone_of(domain) or 'above it'}")
     else:
         _info("Authoritative NS: " + ", ".join(ns_ips))
         for ns in ns_ips:
@@ -58,9 +63,12 @@ def action_security() -> None:
                 _alert(f"{color(ns, C.WHITE)} is an OPEN RESOLVER")
             elif ns in recursive:
                 _warn(f"{ns}  allows recursion")
-    if not recursion:
+            elif ns in _engine.silent_ns:
+                _warn(f"{ns} did not answer")
+    judged = ns_ips and "name servers" not in _engine.undetermined
+    if judged and not recursion:
         _ok("Authoritative NS does not allow recursion")
-    if not open_res:
+    if judged and not open_res:
         _ok("Authoritative NS is not an open resolver")
 
     dur = time.time() - t0
@@ -72,6 +80,8 @@ def action_security() -> None:
         records={}, subdomains=[], zone_transfer=None,
         reverse_dns={}, takeover_candidates=[],
         errors=[], scan_duration_s=round(dur, 2),
+        checked=["wildcard", "DNSSEC"] + (["name servers"] if ns_ips else []),
+        undetermined=list(_engine.undetermined),
     )
     if _ask_save(): _save_report(state._last_res, state._output_dir)
     pause()

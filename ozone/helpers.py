@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Any, List
+from typing import Any
 
 from .colour_design_system import C, color
 
@@ -13,7 +13,7 @@ from .colour_design_system import C, color
 
 
 _DOMAIN_RE = re.compile(
-    r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$",
+    r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)$",
     re.I,
 )
 
@@ -27,6 +27,11 @@ def clean_domain(value: str) -> str:
     if text.count(":") == 1:
         text = text.split(":", 1)[0]
     text = text.strip(".")
+    if not text.isascii():
+        try:
+            text = text.encode("idna").decode("ascii")
+        except UnicodeError:
+            return ""
     if _DOMAIN_RE.match(text):
         return text
     return ""
@@ -63,17 +68,16 @@ def _write_private(path: Path, text: str) -> None:
 def _rdata_text(rdata: Any) -> str:
     parts = getattr(rdata, "strings", None)
     if parts:
-        out: List[str] = []
-        for part in parts:
-            if isinstance(part, bytes):
-                out.append(part.decode("utf-8", "replace"))
-            else:
-                out.append(str(part).strip('"'))
-        return "".join(out)
-    text = str(rdata).strip()
-    if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
-        text = text[1:-1]
-    return text.replace('" "', "")
+        text = "".join(
+            part.decode("utf-8", "replace") if isinstance(part, bytes)
+            else str(part).strip('"') for part in parts)
+    else:
+        text = str(rdata).strip()
+        if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+            text = text[1:-1]
+        text = text.replace('" "', "")
+    # a record must not be able to control the terminal
+    return "".join(ch if ch.isprintable() else "?" for ch in text)
 
 def pause() -> None:
     input(color("\n  [↩] Press Enter to return to menu…", C.YELLOW))

@@ -15,5 +15,6 @@ from .models import ScanResult
 # value; `_engine` is a single long-lived resolver instance.
 
 _output_dir: str = default_report_dir()
+_save_changes: bool = False      # -o was given: write the comparison too
 _engine:   OZoneEngine           = OZoneEngine()
 _last_res: Optional[ScanResult]  = None
